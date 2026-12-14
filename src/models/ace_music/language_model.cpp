@@ -9,6 +9,10 @@
 #include "engine/framework/modules/weight_binding.h"
 
 #include <limits>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <algorithm>
 #include <numeric>
 #include <stdexcept>
 
@@ -34,6 +38,60 @@ public:
     std::vector<int64_t> physical;
     std::vector<LayerState> states;
     Inputs prefill_inputs, step_inputs;
+
+    bool diagnostic = std::getenv("ACE_LM_DIAG") != nullptr;
+    std::vector<std::pair<std::string, ggml_tensor *>> checkpoints;
+
+    void checkpoint(const std::string & name,
+                    const TensorValue & value,
+                    core::PreparedGraph::GraphId id) {
+        if (!diagnostic || id != 0)
+            return;
+
+        ggml_set_output(value.tensor);
+        checkpoints.emplace_back(name, value.tensor);
+    }
+
+    void report_checkpoints() {
+        ggml_backend_synchronize(execution.backend());
+
+        for (const auto & entry : checkpoints) {
+            const auto values = core::read_tensor_f32(entry.second);
+            double sum = 0.0, squares = 0.0;
+            size_t finite = 0, nan = 0, inf = 0;
+            float lo = std::numeric_limits<float>::infinity();
+            float hi = -std::numeric_limits<float>::infinity();
+
+            for (float v : values) {
+                if (std::isnan(v)) {
+                    ++nan;
+                } else if (std::isinf(v)) {
+                    ++inf;
+                } else {
+                    ++finite;
+                    sum += v;
+                    squares += double(v) * double(v);
+                    lo = std::min(lo, v);
+                    hi = std::max(hi, v);
+                }
+            }
+
+            std::cerr << "[ACE-LAYER] " << entry.first
+                      << " n=" << values.size()
+                      << " min=" << lo
+                      << " max=" << hi
+                      << " mean=" << (finite ? sum / finite : 0)
+                      << " rms=" << (finite ? std::sqrt(squares / finite) : 0)
+                      << " nan=" << nan
+                      << " inf=" << inf
+                      << " samples=";
+
+            for (size_t i = 0; i < std::min<size_t>(8, values.size()); ++i)
+                std::cerr << values[i] << ",";
+
+            std::cerr << std::endl;
+        }
+    }
     int64_t depth = 0, capacity = 0, prompt_steps = 0, valid = 0, logits_offset = 0, logits_count = 0;
 
     Impl(core::ExecutionContext & e, std::shared_ptr<const Assets> a, assets::TensorStorageType storage)
@@ -55,6 +113,7 @@ public:
     void prepare(int64_t steps, int64_t visits, int64_t limit, int64_t offset, int64_t count) {
         if (graph && steps == prompt_steps && visits == depth && limit == capacity && offset == logits_offset && count == logits_count)
             return;
+        checkpoints.clear();
         graph.reset();
         states.clear();
         physical.clear();
@@ -109,6 +168,7 @@ public:
         auto hidden = modules::EmbeddingModule({assets->language_model.vocab_size, width})
             .build(ctx, inputs.tokens, embedding);
         hidden = core::reshape_tensor(ctx, hidden, TensorShape::from_dims({1, steps, width}));
+        checkpoint("embedding", hidden, id);
         TensorValue write;
         for (size_t slot = 0; slot < physical.size(); ++slot) {
             const auto index = physical[slot];
@@ -128,6 +188,9 @@ public:
                 retained = ggml_sub(ctx.ggml, retained, ggml_mul(ctx.ggml, write.tensor, coefficient));
                 hidden = core::wrap_tensor(ggml_add(ctx.ggml, retained, write.tensor), hidden.shape);
             }
+            checkpoint("slot_" + std::to_string(slot) +
+                       "_layer_" + std::to_string(index) + "_input", hidden, id);
+
             const auto output = stack.layer(ctx, index, hidden, inputs.positions, inputs.mask,
                                              states[slot], inputs.positions);
             if (states[slot].recurrent.valid()) {
@@ -137,8 +200,11 @@ public:
                     ggml_cpy(ctx.ggml, output.state.convolution.tensor, states[slot].convolution.tensor));
             }
             hidden = output.hidden;
+            checkpoint("slot_" + std::to_string(slot) +
+                       "_layer_" + std::to_string(index) + "_output", hidden, id);
         }
         hidden = stack.normalize(ctx, hidden);
+        checkpoint("final_norm", hidden, id);
         hidden = modules::SliceModule({1, steps - 1, 1}).build(ctx, hidden);
         auto output_weights = embedding;
         if (logits_offset != 0 || logits_count != assets->language_model.vocab_size)
@@ -162,6 +228,8 @@ public:
         core::write_tensor_i32(inputs.positions, positions);
         core::write_tensor_float(inputs.mask, mask);
         graph->compute(id);
+        if (diagnostic && id == 0)
+            report_checkpoints();
         valid = start + static_cast<int64_t>(tokens.size());
         return core::read_tensor_f32(inputs.logits.tensor);
     }

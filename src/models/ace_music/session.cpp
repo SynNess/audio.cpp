@@ -18,6 +18,7 @@
 #include <functional>
 #include <limits>
 #include <iostream>
+#include <cstdlib>
 #include <random>
 #include <regex>
 #include <sstream>
@@ -136,6 +137,10 @@ class Session final : public runtime::RuntimeSessionBase, public runtime::IOffli
                                  std::vector<int32_t>{selected})
                           << std::endl;
             }
+            if (std::getenv("ACE_LM_DIAG") && stage == "plan") {
+                throw std::runtime_error("ACE diagnostic prefill completed");
+            }
+
             const bool finished = selected == eos_ || selected == im_end_ ||
                                   (stage == "plan" && selected == think_end_) || i + 1 == maximum;
             if (consume)
