@@ -2828,6 +2828,53 @@ static void ggml_backend_hexagon_free(ggml_backend_t backend) {
     delete backend;
 }
 
+static bool ggml_hexagon_supported_concat(
+        const struct ggml_hexagon_session * sess,
+        const struct ggml_tensor * op) {
+    (void) sess;
+
+    const auto * a = op->src[0];
+    const auto * b = op->src[1];
+
+    if (!a || !b) {
+        return false;
+    }
+
+    if (a->type != GGML_TYPE_F32 &&
+        a->type != GGML_TYPE_F16) {
+        return false;
+    }
+
+    if (a->type != b->type || a->type != op->type) {
+        return false;
+    }
+
+    const int dim = op->op_params[0];
+
+    if (dim < 0 || dim >= 4) {
+        return false;
+    }
+
+    for (int i = 0; i < 4; ++i) {
+        if (a->ne[i] <= 0 || b->ne[i] <= 0) {
+            return false;
+        }
+
+        if (i == dim) {
+            if (op->ne[i] != a->ne[i] + b->ne[i]) {
+                return false;
+            }
+        } else {
+            if (a->ne[i] != b->ne[i] ||
+                op->ne[i] != a->ne[i]) {
+                return false;
+            }
+        }
+    }
+
+    return ggml_is_contiguous(op);
+}
+
 static htp_op_code op_remap_to_htp(const ggml_tensor * t) {
     switch (t->op) {
         case GGML_OP_FLASH_ATTN_EXT:  return HTP_OP_FLASH_ATTN_EXT;
@@ -2854,6 +2901,7 @@ static htp_op_code op_remap_to_htp(const ggml_tensor * t) {
         case GGML_OP_GATED_DELTA_NET: return HTP_OP_GATED_DELTA_NET;
         case GGML_OP_ROPE:            return HTP_OP_ROPE;
         case GGML_OP_REPEAT:          return HTP_OP_REPEAT;
+        case GGML_OP_CONCAT:          return HTP_OP_CONCAT;
         case GGML_OP_CUMSUM:          return HTP_OP_CUMSUM;
         case GGML_OP_FILL:            return HTP_OP_FILL;
         case GGML_OP_DIAG:            return HTP_OP_DIAG;
@@ -3387,6 +3435,10 @@ static bool ggml_backend_hexagon_device_supports_op(ggml_backend_dev_t dev, cons
 
         case GGML_OP_REPEAT:
             supp = ggml_hexagon_supported_repeat(sess, op);
+            break;
+
+        case GGML_OP_CONCAT:
+            supp = ggml_hexagon_supported_concat(sess, op);
             break;
 
         case GGML_OP_ARGSORT:

@@ -87,6 +87,8 @@ enum htp_op_code {
     HTP_OP_L2_NORM,
     HTP_OP_GATED_DELTA_NET,
 
+    HTP_OP_CONCAT,
+
     HTP_OP_INVALID
 };
 
