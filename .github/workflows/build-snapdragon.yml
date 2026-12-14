@@ -35,23 +35,20 @@ jobs:
           echo "Android NDK: $ANDROID_NDK_ROOT"
           echo "Hexagon SDK: $HEXAGON_SDK_ROOT"
           echo "Hexagon tools: $HEXAGON_TOOLS_ROOT"
-          echo "OpenCL SDK: $OPENCL_SDK_ROOT"
           cmake --version
           ninja --version
           test -d "$ANDROID_NDK_ROOT"
           test -d "$HEXAGON_SDK_ROOT"
           test -d "$HEXAGON_TOOLS_ROOT"
-          echo "Searching for OpenCL SDK..."
-          find /opt /usr/local /usr/include /usr/lib \\
-            -iname '*opencl*' -print 2>/dev/null || true
+          SYSROOT="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
 
-          echo "Searching for OpenCL headers..."
-          find /opt /usr/local /usr/include \\
-            -path '*/CL/cl.h' -print 2>/dev/null || true
+          test -f "$SYSROOT/usr/include/CL/cl.h"
+          test -f "$SYSROOT/usr/lib/aarch64-linux-android/libOpenCL.so"
 
-          echo "Searching for OpenCL libraries..."
-          find /opt /usr/local /usr/lib \\
-            -name 'libOpenCL.so*' -print 2>/dev/null || true
+          echo "OPENCL_INCLUDE_DIR=$SYSROOT/usr/include" >> "$GITHUB_ENV"
+          echo "OPENCL_LIBRARY=$SYSROOT/usr/lib/aarch64-linux-android/libOpenCL.so" >> "$GITHUB_ENV"
+
+          echo "OpenCL headers and ARM64 library verified"
 
       - name: Configure Android build
         run: |
@@ -61,7 +58,8 @@ jobs:
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-31 \
             -DANDROID_STL=c++_shared \
-            -DCMAKE_PREFIX_PATH="$OPENCL_SDK_ROOT" \
+            -DOpenCL_INCLUDE_DIR="$OPENCL_INCLUDE_DIR" \
+            -DOpenCL_LIBRARY="$OPENCL_LIBRARY" \
             -DHEXAGON_SDK_ROOT="$HEXAGON_SDK_ROOT" \
             -DHEXAGON_TOOLS_ROOT="$HEXAGON_TOOLS_ROOT" \
             -DPREBUILT_LIB_DIR=android_aarch64 \
