@@ -111,10 +111,17 @@ core::TensorValue RoPEModule::build(
             ggml_sub(ctx.ggml, products[0], products[1]), ggml_add(ctx.ggml, products[2], products[3]), 0),
             input.shape, GGML_TYPE_F32);
     }
+    // Materialize strided inputs for backends requiring contiguous RoPE.
+    auto * rope_input = input.tensor;
+
+    if (!ggml_is_contiguous(rope_input)) {
+        rope_input = ggml_cont(ctx.ggml, rope_input);
+    }
+
     return core::wrap_tensor(
         ggml_rope_ext(
             ctx.ggml,
-            input.tensor,
+            rope_input,
             positions.tensor,
             frequency_factors != nullptr ? frequency_factors->tensor : nullptr,
             static_cast<int>(config_.dimensions),
