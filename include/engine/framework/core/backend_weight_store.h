@@ -160,7 +160,9 @@ public:
         auto dims = parts.front().shape;
         shape_from_dims(dims);
         dims.front() = 0;
-        const auto resolved_type = assets::resolve_tensor_storage_type(source, parts.front().name, storage_type);
+        const auto resolved_type = backend_type_ == BackendType::Hexagon
+            ? backend_safe_loaded_storage_type(source, parts.front().name, storage_type)
+            : assets::resolve_tensor_storage_type(source, parts.front().name, storage_type);
         const auto type = assets::ggml_type_for_tensor_storage(resolved_type);
         for (const auto & part : parts) {
             if (part.shape.size() != dims.size() || part.shape.front() <= 0 ||
@@ -170,7 +172,10 @@ public:
             if (source.require_metadata(part.name).shape != part.shape) {
                 throw std::runtime_error(name_ + " packed tensor source shape mismatch: " + part.name);
             }
-            if (assets::resolve_tensor_storage_type(source, part.name, storage_type) != resolved_type) {
+            const auto part_type = backend_type_ == BackendType::Hexagon
+                ? backend_safe_loaded_storage_type(source, part.name, storage_type)
+                : assets::resolve_tensor_storage_type(source, part.name, storage_type);
+            if (part_type != resolved_type) {
                 throw std::runtime_error(name_ + " packed tensor sources resolved to different storage types");
             }
             if (part.shape.back() % ggml_blck_size(type) != 0) {
@@ -349,7 +354,8 @@ private:
             return storage_type;
         }
         const auto native_type = assets::tensor_storage_type_for_dtype(source.require_metadata(tensor_name).dtype);
-        if ((backend_type_ == BackendType::Vulkan || backend_type_ == BackendType::Metal) &&
+        if ((backend_type_ == BackendType::Vulkan || backend_type_ == BackendType::Metal ||
+             backend_type_ == BackendType::Hexagon) &&
             native_type == assets::TensorStorageType::BF16) {
             return assets::TensorStorageType::F16;
         }
