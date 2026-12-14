@@ -59,7 +59,7 @@ jobs:
           ccache --version
 
       - name: Restore compiler cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: /tmp/audio-ccache
           key: snapdragon-ccache-v1-${{ github.sha }}

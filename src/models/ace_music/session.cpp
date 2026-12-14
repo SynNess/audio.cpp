@@ -17,6 +17,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <iostream>
 #include <random>
 #include <regex>
 #include <sstream>
@@ -66,6 +67,42 @@ class Session final : public runtime::RuntimeSessionBase, public runtime::IOffli
         const auto penalty = stage == "music" ? 1.2F : stage == "abc" ? 1.005F : 1.0F;
         const size_t window = stage == "music" ? 50 : stage == "abc" ? 100 : 0;
         for (int64_t i = 0; i < maximum; ++i) {
+            if (i < 32 || i % 128 == 0) {
+                size_t nan_count = 0, inf_count = 0, finite_count = 0;
+                float lo = std::numeric_limits<float>::infinity();
+                float hi = -std::numeric_limits<float>::infinity();
+                int64_t argmax = -1;
+                double sum = 0.0;
+
+                for (size_t j = 0; j < scores.size(); ++j) {
+                    const float v = scores[j];
+                    if (std::isnan(v)) {
+                        ++nan_count;
+                    } else if (std::isinf(v)) {
+                        ++inf_count;
+                    } else {
+                        ++finite_count;
+                        sum += v;
+                        lo = std::min(lo, v);
+                        if (v > hi) {
+                            hi = v;
+                            argmax = static_cast<int64_t>(j) + offset;
+                        }
+                    }
+                }
+
+                std::cerr << "[ACE-DIAG] stage=" << stage
+                          << " step=" << i
+                          << " logits=" << scores.size()
+                          << " finite=" << finite_count
+                          << " nan=" << nan_count
+                          << " inf=" << inf_count
+                          << " min=" << lo
+                          << " max=" << hi
+                          << " mean=" << (finite_count ? sum / finite_count : 0.0)
+                          << " argmax=" << argmax
+                          << std::endl;
+            }
             if (stage == "music") {
                 for (size_t id = 0; id < scores.size(); ++id) {
                     const auto original_id = static_cast<int32_t>(id) + offset;
@@ -92,6 +129,13 @@ class Session final : public runtime::RuntimeSessionBase, public runtime::IOffli
             const auto selected = sampling::HfSampler().sample(scores, {}, options, scratch_, random,
                 sampling_policy_.cuda_fast_path ? &state : nullptr, "ACE Music " + stage) + offset;
             generated.push_back(selected);
+            if (i < 32 || i % 128 == 0) {
+                std::cerr << "[ACE-DIAG] selected=" << selected
+                          << " text="
+                          << assets_->lm_tokenizer->decode(
+                                 std::vector<int32_t>{selected})
+                          << std::endl;
+            }
             const bool finished = selected == eos_ || selected == im_end_ ||
                                   (stage == "plan" && selected == think_end_) || i + 1 == maximum;
             if (consume)
@@ -103,6 +147,22 @@ class Session final : public runtime::RuntimeSessionBase, public runtime::IOffli
             if (i + 1 < maximum)
                 scores = lm_->step(selected);
         }
+        std::cerr << "[ACE-DIAG] stage=" << stage
+                  << " generated=" << generated.size()
+                  << " maximum=" << maximum
+                  << " last_token=" << (generated.empty() ? -1 : generated.back())
+                  << " think_end=" << think_end_
+                  << " eos=" << eos_
+                  << " im_end=" << im_end_
+                  << std::endl;
+
+        if (stage == "plan") {
+            std::cerr << "[ACE-DIAG] PLAN BEGIN\\n"
+                      << assets_->lm_tokenizer->decode(generated)
+                      << "\\n[ACE-DIAG] PLAN END"
+                      << std::endl;
+        }
+
         debug::trace_log_scalar("ace_music." + stage + ".tokens", generated.size());
         return generated;
     }
