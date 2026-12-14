@@ -137,8 +137,8 @@ class Session final : public runtime::RuntimeSessionBase, public runtime::IOffli
                                  std::vector<int32_t>{selected})
                           << std::endl;
             }
-            if (std::getenv("ACE_LM_DIAG") && stage == "plan") {
-                throw std::runtime_error("ACE diagnostic prefill completed");
+            if (std::getenv("ACE_LM_DIAG") && stage == "plan" && i >= 1) {
+                throw std::runtime_error("ACE diagnostic prefill and first decode completed");
             }
 
             const bool finished = selected == eos_ || selected == im_end_ ||

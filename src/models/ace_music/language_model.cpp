@@ -40,22 +40,22 @@ public:
     Inputs prefill_inputs, step_inputs;
 
     bool diagnostic = std::getenv("ACE_LM_DIAG") != nullptr;
-    std::vector<std::pair<std::string, ggml_tensor *>> checkpoints;
+    std::vector<std::pair<std::string, ggml_tensor *>> checkpoints[2];
 
     void checkpoint(const std::string & name,
                     const TensorValue & value,
                     core::PreparedGraph::GraphId id) {
-        if (!diagnostic || id != 0)
+        if (!diagnostic || id > 1)
             return;
 
         ggml_set_output(value.tensor);
-        checkpoints.emplace_back(name, value.tensor);
+        checkpoints[id].emplace_back(name, value.tensor);
     }
 
-    void report_checkpoints() {
+    void report_checkpoints(core::PreparedGraph::GraphId id) {
         ggml_backend_synchronize(execution.backend());
 
-        for (const auto & entry : checkpoints) {
+        for (const auto & entry : checkpoints[id]) {
             const auto values = core::read_tensor_f32(entry.second);
             double sum = 0.0, squares = 0.0;
             size_t finite = 0, nan = 0, inf = 0;
@@ -76,7 +76,7 @@ public:
                 }
             }
 
-            std::cerr << "[ACE-LAYER] " << entry.first
+            std::cerr << "[ACE-LAYER] graph=" << id << " " << entry.first
                       << " n=" << values.size()
                       << " min=" << lo
                       << " max=" << hi
@@ -113,7 +113,8 @@ public:
     void prepare(int64_t steps, int64_t visits, int64_t limit, int64_t offset, int64_t count) {
         if (graph && steps == prompt_steps && visits == depth && limit == capacity && offset == logits_offset && count == logits_count)
             return;
-        checkpoints.clear();
+        checkpoints[0].clear();
+        checkpoints[1].clear();
         graph.reset();
         states.clear();
         physical.clear();
@@ -228,8 +229,8 @@ public:
         core::write_tensor_i32(inputs.positions, positions);
         core::write_tensor_float(inputs.mask, mask);
         graph->compute(id);
-        if (diagnostic && id == 0)
-            report_checkpoints();
+        if (diagnostic)
+            report_checkpoints(id);
         valid = start + static_cast<int64_t>(tokens.size());
         return core::read_tensor_f32(inputs.logits.tensor);
     }
