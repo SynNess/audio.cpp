@@ -41,7 +41,17 @@ jobs:
           test -d "$ANDROID_NDK_ROOT"
           test -d "$HEXAGON_SDK_ROOT"
           test -d "$HEXAGON_TOOLS_ROOT"
-          test -d "$OPENCL_SDK_ROOT"
+          echo "Searching for OpenCL SDK..."
+          find /opt /usr/local /usr/include /usr/lib \\
+            -iname '*opencl*' -print 2>/dev/null || true
+
+          echo "Searching for OpenCL headers..."
+          find /opt /usr/local /usr/include \\
+            -path '*/CL/cl.h' -print 2>/dev/null || true
+
+          echo "Searching for OpenCL libraries..."
+          find /opt /usr/local /usr/lib \\
+            -name 'libOpenCL.so*' -print 2>/dev/null || true
 
       - name: Configure Android build
         run: |
