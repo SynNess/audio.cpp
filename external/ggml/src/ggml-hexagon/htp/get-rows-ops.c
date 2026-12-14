@@ -15,6 +15,21 @@
 #include "htp-ops.h"
 #include "hvx-utils.h"
 
+// BF16 is the upper 16 bits of an IEEE FP32 value.
+static inline void copy_bf16_to_f32(
+    uint8_t * dst,
+    const uint8_t * src,
+    uint32_t count) {
+
+    for (uint32_t i = 0; i < count; ++i) {
+        uint16_t bf16;
+        memcpy(&bf16, src + i * 2, sizeof(bf16));
+
+        uint32_t fp32 = (uint32_t)bf16 << 16;
+        memcpy(dst + i * 4, &fp32, sizeof(fp32));
+    }
+}
+
 struct get_rows_context {
     struct htp_ops_context * octx;
     uint32_t src1_nrows_per_thread;
@@ -88,6 +103,11 @@ static void get_rows_thread(unsigned int nth, unsigned int ith, void *data) {
                 (uint8_t *)dst_ptr,
                 (const uint8_t *)src0_ptr,
                 ne00);
+        } else if (octx->src[0]->type == HTP_TYPE_BF16) {
+            copy_bf16_to_f32(
+                (uint8_t *)dst_ptr,
+                (const uint8_t *)src0_ptr,
+                ne00);
         } else {
             hvx_copy_f32_uu(
                 (uint8_t *)dst_ptr,
@@ -107,7 +127,8 @@ int op_get_rows(struct htp_ops_context * octx) {
     const uint32_t n_threads = MIN(nr, octx->n_threads);
 
     if (octx->src[0]->type != HTP_TYPE_F32 &&
-        octx->src[0]->type != HTP_TYPE_F16) {
+        octx->src[0]->type != HTP_TYPE_F16 &&
+        octx->src[0]->type != HTP_TYPE_BF16) {
         return HTP_STATUS_NO_SUPPORT;
     }
 
