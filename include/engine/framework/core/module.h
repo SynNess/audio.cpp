@@ -19,6 +19,8 @@ enum class BackendType {
     BestAvailable,
     WebGPU,
     Sycl,
+    OpenCL,
+    Hexagon,
 };
 
 // CUDA and HIP share ggml's ggml-cuda implementation for a small set of

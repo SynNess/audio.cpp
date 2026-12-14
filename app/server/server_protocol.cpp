@@ -589,6 +589,10 @@ const char *backend_name(engine::core::BackendType type) {
     return "webgpu";
   case engine::core::BackendType::Sycl:
     return "sycl";
+  case engine::core::BackendType::OpenCL:
+    return "opencl";
+  case engine::core::BackendType::Hexagon:
+    return "hexagon";
   case engine::core::BackendType::BestAvailable:
     return "best";
   }

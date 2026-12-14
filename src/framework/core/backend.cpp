@@ -47,6 +47,8 @@ constexpr BackendRegNames k_backend_reg_names[] = {
     {BackendType::Metal,  "metal",  {"MTL", nullptr, nullptr}},
     {BackendType::WebGPU, "webgpu", {"WebGPU", nullptr, nullptr}},
     {BackendType::Sycl,   "sycl",   {"SYCL", nullptr, nullptr}},
+    {BackendType::OpenCL, "opencl", {"OpenCL", nullptr, nullptr}},
+    {BackendType::Hexagon,"hexagon",{"HTP", nullptr, nullptr}},
 };
 
 bool reg_name_matches(BackendType type, const char * reg_name) {
@@ -585,6 +587,10 @@ ggml_backend_t init_backend(const BackendConfig & config) {
             return init_device_backend(BackendType::WebGPU, "WebGPU", config);
         case BackendType::Sycl:
             return init_device_backend(BackendType::Sycl, "SYCL", config);
+        case BackendType::OpenCL:
+            return init_device_backend(BackendType::OpenCL, "OpenCL", config);
+        case BackendType::Hexagon:
+            return init_device_backend(BackendType::Hexagon, "Hexagon", config);
         case BackendType::BestAvailable: {
             if (!config.impl.empty() && config.impl != "default") {
                 throw std::runtime_error("A named backend implementation requires an explicit backend");
@@ -708,6 +714,12 @@ BackendType backend_type(ggml_backend_t backend) {
     }
     if (backend_handle_matches(backend, BackendType::Sycl)) {
         return BackendType::Sycl;
+    }
+    if (backend_handle_matches(backend, BackendType::OpenCL)) {
+        return BackendType::OpenCL;
+    }
+    if (backend_handle_matches(backend, BackendType::Hexagon)) {
+        return BackendType::Hexagon;
     }
     return BackendType::BestAvailable;
 }

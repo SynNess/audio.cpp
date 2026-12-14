@@ -200,6 +200,8 @@ engine::core::BackendType parse_backend_type(const std::string & value) {
     if (value == "metal") return engine::core::BackendType::Metal;
     if (value == "webgpu") return engine::core::BackendType::WebGPU;
     if (value == "sycl") return engine::core::BackendType::Sycl;
+    if (value == "opencl") return engine::core::BackendType::OpenCL;
+    if (value == "hexagon") return engine::core::BackendType::Hexagon;
     if (value == "best") return engine::core::BackendType::BestAvailable;
     throw std::invalid_argument("unsupported backend: " + value);
 }

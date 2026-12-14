@@ -522,6 +522,12 @@ engine::core::BackendType parse_backend(const std::string & value) {
     if (value == "sycl") {
         return engine::core::BackendType::Sycl;
     }
+    if (value == "opencl") {
+        return engine::core::BackendType::OpenCL;
+    }
+    if (value == "hexagon") {
+        return engine::core::BackendType::Hexagon;
+    }
     if (value == "best") {
         return engine::core::BackendType::BestAvailable;
     }
