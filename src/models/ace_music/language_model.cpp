@@ -48,8 +48,16 @@ public:
         if (!diagnostic || id > 1)
             return;
 
-        ggml_set_output(value.tensor);
-        checkpoints[id].emplace_back(name, value.tensor);
+        auto & ctx = graph->build_context();
+        auto * snapshot = ggml_new_tensor_4d(
+            ctx.ggml, value.tensor->type,
+            value.tensor->ne[0], value.tensor->ne[1],
+            value.tensor->ne[2], value.tensor->ne[3]);
+        auto * copy = ggml_cpy(ctx.ggml, value.tensor, snapshot);
+        ggml_set_output(snapshot);
+        ggml_set_output(copy);
+        ggml_build_forward_expand(graph->graph(id), copy);
+        checkpoints[id].emplace_back(name, snapshot);
     }
 
     void report_checkpoints(core::PreparedGraph::GraphId id) {
@@ -174,19 +182,35 @@ public:
         for (size_t slot = 0; slot < physical.size(); ++slot) {
             const auto index = physical[slot];
             if (index == assets->prelude_layers) {
+                const auto prefix = "loop_" + std::to_string(slot) + "_";
+                checkpoint(prefix + "incoming", hidden, id);
                 TensorValue state = hidden;
                 if (!write.valid()) {
                     write = modules::LinearModule({width, width, false}).build(ctx, hidden, projection);
+                    checkpoint(prefix + "projection", write, id);
                     write = core::wrap_tensor(ggml_mul(ctx.ggml, write.tensor, scale.tensor), write.shape);
                     state = modules::EmbeddingModule({24576, width}).build(ctx, inputs.positions, initial);
                     state = core::reshape_tensor(ctx, state, hidden.shape);
                 }
+                checkpoint(prefix + "state", state, id);
+                checkpoint(prefix + "write", write, id);
                 auto * retained = ggml_mul(ctx.ggml, state.tensor, decay.tensor);
+                checkpoint(prefix + "retained", core::wrap_tensor(retained, hidden.shape), id);
                 auto * numerator = ggml_sum_rows(ctx.ggml, ggml_mul(ctx.ggml, retained, write.tensor));
                 auto * denominator = ggml_sum_rows(ctx.ggml, ggml_sqr(ctx.ggml, write.tensor));
+                checkpoint(prefix + "numerator",
+                    core::wrap_tensor(numerator, TensorShape::from_dims({1, steps, 1})), id);
+                checkpoint(prefix + "denominator",
+                    core::wrap_tensor(denominator, TensorShape::from_dims({1, steps, 1})), id);
                 denominator = ggml_scale_bias(ctx.ggml, denominator, 1, assets->orthogonal_epsilon);
+                checkpoint(prefix + "denominator_bias",
+                    core::wrap_tensor(denominator, TensorShape::from_dims({1, steps, 1})), id);
                 auto * coefficient = ggml_div(ctx.ggml, numerator, denominator);
+                checkpoint(prefix + "coefficient",
+                    core::wrap_tensor(coefficient, TensorShape::from_dims({1, steps, 1})), id);
                 retained = ggml_sub(ctx.ggml, retained, ggml_mul(ctx.ggml, write.tensor, coefficient));
+                checkpoint(prefix + "orthogonal",
+                    core::wrap_tensor(retained, hidden.shape), id);
                 hidden = core::wrap_tensor(ggml_add(ctx.ggml, retained, write.tensor), hidden.shape);
             }
             checkpoint("slot_" + std::to_string(slot) +
