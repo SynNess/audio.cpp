@@ -2196,7 +2196,7 @@ static void matvec_2d(unsigned int nth, unsigned int ith, void * data) {
     // Process the last row (if any)
     if (src0_end_row != src0_end_row_x2) {
         const uint32_t ir0 = src0_end_row_x2;
-        const uint32_t is0 = (ir0 - src0_start_row);
+        const uint32_t is0 = (ir0 - src0_start_row) % MM_SPAD_SRC0_NROWS;
         dma_queue_push_ddr_to_vtcm(dma_queue, dma_make_ptr(spad_src0 + is0 * src0_stride, src0_row + ir0 * src0_row_size),
                        src0_stride, src0_row_size, 1);
         const uint8_t * ss0 = dma_queue_pop(dma_queue).dst;
@@ -2832,7 +2832,10 @@ static int op_matmul_hvx(struct htp_ops_context * octx) {
         const size_t f16_src1_row_size  = hex_round_up(ne10 * 2, 128);
         const size_t f16_src1_spad_size = hex_round_up(f16_src1_row_size * src1_nrows, 256);
         const size_t f16_src0_spad_size = hex_round_up(MM_SPAD_SRC0_NROWS * src0_row_size_padded, 256) * octx->n_threads;
-        const size_t f16_dst_spad_size  = hex_round_up(MM_SPAD_DST_NROWS * dst_row_size, 256) * octx->n_threads;
+        const size_t f16_dst_thread_size = src1_nrows == 1
+            ? hex_round_up((size_t) mmctx->src0_nrows_per_thread * sizeof(float), 256)
+            : hex_round_up(MM_SPAD_DST_NROWS * dst_row_size, 256);
+        const size_t f16_dst_spad_size = f16_dst_thread_size * octx->n_threads;
 
         const size_t f16_total_size = f16_src1_spad_size + f16_src0_spad_size + f16_dst_spad_size;
 
@@ -2851,7 +2854,7 @@ static int op_matmul_hvx(struct htp_ops_context * octx) {
 
             src1_row_size = f16_src1_row_size;  // row size post quantization
 
-            octx->dst_spad.size_per_thread  = hex_round_up(MM_SPAD_DST_NROWS * dst_row_size, 256);
+            octx->dst_spad.size_per_thread = f16_dst_thread_size;
             octx->src0_spad.size_per_thread = hex_round_up(MM_SPAD_SRC0_NROWS * src0_row_size_padded, 256);
             octx->src1_spad.size_per_thread = hex_round_up(src1_row_size * src1_nrows, 256);
 
@@ -2873,7 +2876,7 @@ static int op_matmul_hvx(struct htp_ops_context * octx) {
 
             src1_row_size = nb11;  // original row size in DDR
 
-            octx->dst_spad.size_per_thread  = hex_round_up(MM_SPAD_DST_NROWS * dst_row_size, 256);
+            octx->dst_spad.size_per_thread = 0;
             octx->src0_spad.size_per_thread = hex_round_up(MM_SPAD_SRC0_NROWS * src0_row_size, 256);
             octx->src1_spad.size_per_thread = hex_round_up(MM_SPAD_SRC1_NROWS * src1_row_size, 256);
 
@@ -3055,7 +3058,7 @@ int op_matmul(struct htp_ops_context * octx) {
 
     if (ret != 0) {
         FARF(HIGH, "HMX matmul failed (ret=%d), falling back to HVX", ret);
-        return op_matmul(octx);
+        return op_matmul_hvx(octx);
     }
 
     return 0;
