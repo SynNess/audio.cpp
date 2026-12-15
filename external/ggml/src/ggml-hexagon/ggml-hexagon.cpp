@@ -2708,6 +2708,84 @@ static bool ggml_hexagon_supported_rope(const struct ggml_hexagon_session * sess
     return true;
 }
 
+
+static bool ggml_hexagon_supported_im2col(
+        const struct ggml_hexagon_session * sess,
+        const struct ggml_tensor * op) {
+
+    const auto * kernel = op->src[0];
+    const auto * src = op->src[1];
+
+    if (!kernel || !src || !ggml_is_contiguous(op)) {
+        return false;
+    }
+
+    if (op->type == GGML_TYPE_F16) {
+        if (kernel->type != GGML_TYPE_F16 ||
+            (src->type != GGML_TYPE_F16 &&
+             src->type != GGML_TYPE_F32)) {
+            return false;
+        }
+    } else if (op->type == GGML_TYPE_F32) {
+        if (src->type != GGML_TYPE_F32) {
+            return false;
+        }
+    } else {
+        return false;
+    }
+
+    const auto * p = op->op_params;
+
+    if (p[6] != 0 && p[6] != 1) {
+        return false;
+    }
+
+    const bool is_2d = p[6] == 1;
+
+    if (p[0] <= 0 || p[4] <= 0 || p[2] < 0 ||
+        (is_2d &&
+         (p[1] <= 0 || p[5] <= 0 || p[3] < 0))) {
+        return false;
+    }
+
+    const int64_t ic = is_2d ? src->ne[2] : src->ne[1];
+    const int64_t kh = is_2d ? kernel->ne[1] : 1;
+    const int64_t kw = kernel->ne[0];
+
+    if (ic <= 0 || kh <= 0 || kw <= 0 ||
+        ic != (is_2d ? kernel->ne[2] : kernel->ne[1]) ||
+        op->ne[0] != ic * kh * kw ||
+        (!is_2d && src->ne[3] != 1)) {
+        return false;
+    }
+
+    const int64_t width =
+        src->ne[0] + 2LL * p[2] -
+        (int64_t) p[4] * (kw - 1) - 1;
+
+    if (width < 0 || op->ne[1] != width / p[0] + 1) {
+        return false;
+    }
+
+    if (is_2d) {
+        const int64_t height =
+            src->ne[1] + 2LL * p[3] -
+            (int64_t) p[5] * (kh - 1) - 1;
+
+        if (height < 0 ||
+            op->ne[2] != height / p[1] + 1 ||
+            op->ne[3] != src->ne[3]) {
+            return false;
+        }
+    } else if (op->ne[2] != src->ne[2] ||
+               op->ne[3] != 1) {
+        return false;
+    }
+
+    GGML_UNUSED(sess);
+    return true;
+}
+
 static bool ggml_hexagon_supported_ssm_conv(const struct ggml_hexagon_session * sess, const struct ggml_tensor * op) {
     const struct ggml_tensor * src0 = op->src[0];
     const struct ggml_tensor * src1 = op->src[1];
@@ -2939,6 +3017,7 @@ static htp_op_code op_remap_to_htp(const ggml_tensor * t) {
         case GGML_OP_SIN:             return HTP_OP_SIN;
         case GGML_OP_COS:             return HTP_OP_COS;
         case GGML_OP_SOFT_MAX:        return HTP_OP_SOFTMAX;
+        case GGML_OP_IM2COL:          return HTP_OP_IM2COL;
         case GGML_OP_SSM_CONV:        return HTP_OP_SSM_CONV;
         case GGML_OP_GATED_DELTA_NET: return HTP_OP_GATED_DELTA_NET;
         case GGML_OP_ROPE:            return HTP_OP_ROPE;
@@ -3499,6 +3578,9 @@ static bool ggml_backend_hexagon_device_supports_op(ggml_backend_dev_t dev, cons
             supp = ggml_hexagon_supported_argsort(sess, op);
             break;
 
+        case GGML_OP_IM2COL:
+            supp = ggml_hexagon_supported_im2col(sess, op);
+            break;
         case GGML_OP_SSM_CONV:
             supp = ggml_hexagon_supported_ssm_conv(sess, op);
             break;

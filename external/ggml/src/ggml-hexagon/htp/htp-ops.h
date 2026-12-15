@@ -93,6 +93,7 @@ enum htp_op_code {
     HTP_OP_PAD,
     HTP_OP_SIN,
     HTP_OP_COS,
+    HTP_OP_IM2COL,
     HTP_OP_INVALID
 };
 
