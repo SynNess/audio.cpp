@@ -758,7 +758,12 @@ static void proc_op_req(struct htp_ops_context * octx, struct htp_tensor *tens, 
     FARF(HIGH, "prep-dst #%u: data %p size %u : %u:%u:%u:%u", op->dst, (void*) dst->data, dst->size,
         dst->ne[0], dst->ne[1], dst->ne[3], dst->ne[3]);
 
-    (void) execute_op(octx);
+    const int status = execute_op(octx);
+    if (status != HTP_STATUS_OK) {
+        FARF(ERROR,
+             "HTP operation failed: index=%u opcode=%u status=%d",
+             idx, octx->op, status);
+    }
 
     // flush buffers on output
     hex_l2flush((void *) dst->data, dst->size);

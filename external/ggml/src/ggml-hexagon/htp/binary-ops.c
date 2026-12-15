@@ -727,6 +727,72 @@ static int execute_op_binary(struct htp_ops_context * octx) {
     const struct htp_tensor * src1 = octx->src[1];
     const struct htp_tensor * dst  = octx->dst;
 
+    // Reference path for F32 scalar broadcasting.
+    // Avoid DMA and HVX arithmetic while diagnosing scalar corruption.
+    if (src0->type == HTP_TYPE_F32 &&
+        src1->type == HTP_TYPE_F32 &&
+        dst->type == HTP_TYPE_F32 &&
+        src1->ne[0] == 1 &&
+        src0->nb[0] == sizeof(float) &&
+        dst->nb[0] == sizeof(float) &&
+        src0->ne[0] == dst->ne[0] &&
+        src0->ne[1] == dst->ne[1] &&
+        src0->ne[2] == dst->ne[2] &&
+        src0->ne[3] == dst->ne[3] &&
+        (octx->op == HTP_OP_ADD ||
+         octx->op == HTP_OP_SUB ||
+         octx->op == HTP_OP_MUL ||
+         octx->op == HTP_OP_DIV)) {
+
+        if (octx->flags & HTP_OPFLAGS_SKIP_COMPUTE)
+            return HTP_STATUS_OK;
+
+        for (uint32_t i3 = 0; i3 < src0->ne[3]; ++i3) {
+            for (uint32_t i2 = 0; i2 < src0->ne[2]; ++i2) {
+                for (uint32_t i1 = 0; i1 < src0->ne[1]; ++i1) {
+
+                    const uint8_t * a =
+                        (const uint8_t *)src0->data +
+                        i3 * src0->nb[3] +
+                        i2 * src0->nb[2] +
+                        i1 * src0->nb[1];
+
+                    const uint8_t * b =
+                        (const uint8_t *)src1->data +
+                        (i3 % src1->ne[3]) * src1->nb[3] +
+                        (i2 % src1->ne[2]) * src1->nb[2] +
+                        (i1 % src1->ne[1]) * src1->nb[1];
+
+                    uint8_t * d =
+                        (uint8_t *)dst->data +
+                        i3 * dst->nb[3] +
+                        i2 * dst->nb[2] +
+                        i1 * dst->nb[1];
+
+                    float scalar;
+                    memcpy(&scalar, b, sizeof(float));
+
+                    for (uint32_t i0 = 0; i0 < src0->ne[0]; ++i0) {
+                        float x, y;
+                        memcpy(&x, a + i0 * sizeof(float), sizeof(float));
+
+                        switch (octx->op) {
+                            case HTP_OP_ADD: y = x + scalar; break;
+                            case HTP_OP_SUB: y = x - scalar; break;
+                            case HTP_OP_MUL: y = x * scalar; break;
+                            case HTP_OP_DIV: y = x / scalar; break;
+                            default: return HTP_STATUS_NO_SUPPORT;
+                        }
+
+                        memcpy(d + i0 * sizeof(float), &y, sizeof(float));
+                    }
+                }
+            }
+        }
+
+        return HTP_STATUS_OK;
+    }
+
     const uint32_t src0_nrows = src0->ne[1] * src0->ne[2] * src0->ne[3];
     const uint32_t n_threads  = MIN(octx->n_threads, src0_nrows);
 
