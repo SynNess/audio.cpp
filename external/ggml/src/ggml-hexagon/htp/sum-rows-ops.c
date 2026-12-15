@@ -102,31 +102,27 @@ int op_sum_rows(struct htp_ops_context * octx) {
         return HTP_STATUS_OK;
     }
 
-    // Diagnostic reference reduction.
-    // Respect every tensor stride and avoid HVX reduction.
-    for (uint32_t i3 = 0; i3 < ne03; ++i3) {
-        for (uint32_t i2 = 0; i2 < ne02; ++i2) {
-            for (uint32_t i1 = 0; i1 < ne01; ++i1) {
-                const uint8_t * row =
-                    (const uint8_t *)src0->data +
-                    i3 * nb03 + i2 * nb02 + i1 * nb01;
+    const uint32_t src0_nrows = ne01 * ne02 * ne03;
+    const uint32_t n_threads = MIN(octx->n_threads, src0_nrows);
+    const uint32_t rows_per_thread = (src0_nrows + n_threads - 1) / n_threads;
 
-                float sum = 0.0f;
-
-                for (uint32_t i0 = 0; i0 < ne00; ++i0) {
-                    float value;
-                    memcpy(&value, row + i0 * nb00, sizeof(float));
-                    sum += value;
-                }
-
-                uint8_t * out =
-                    (uint8_t *)dst->data +
-                    i3 * nb3 + i2 * nb2 + i1 * nb1;
-
-                memcpy(out, &sum, sizeof(float));
-            }
-        }
+    bool opt_path = false;
+    if ((0 == hex_is_aligned((void *) src0->data, VLEN)) && !(nb01 & (VLEN - 1))) {
+        opt_path = true;
     }
+
+    struct sum_rows_context smctx = {
+        .src_data        = (const uint8_t *) src0->data,
+        .dst_data        = (uint8_t *) dst->data,
+        .ne00            = ne00,
+        .src_stride      = nb01,
+        .dst_stride      = nb1,
+        .rows_per_thread = rows_per_thread,
+        .total_rows      = src0_nrows,
+        .opt_path        = opt_path,
+    };
+
+    worker_pool_run_func(octx->ctx->worker_pool, sum_rows_thread_f32, &smctx, n_threads);
 
     return HTP_STATUS_OK;
 }
