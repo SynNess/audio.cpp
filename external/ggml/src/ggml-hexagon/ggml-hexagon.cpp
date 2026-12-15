@@ -3050,7 +3050,6 @@ static htp_op_code op_remap_to_htp(const ggml_tensor * t) {
         case GGML_OP_REPEAT:          return HTP_OP_REPEAT;
         case GGML_OP_CONCAT:          return HTP_OP_CONCAT;
         case GGML_OP_UPSCALE:          return HTP_OP_UPSCALE;
-        case GGML_OP_CUMSUM:          return HTP_OP_CUMSUM;
         case GGML_OP_PAD:          return HTP_OP_PAD;
         case GGML_OP_CUMSUM:          return HTP_OP_CUMSUM;
         case GGML_OP_FILL:            return HTP_OP_FILL;
