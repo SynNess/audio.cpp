@@ -6,6 +6,8 @@
 #include "engine/framework/modules/primitive_modules.h"
 #include "engine/framework/modules/structural_modules.h"
 
+#include <algorithm>
+#include <vector>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -793,19 +795,93 @@ core::TensorValue Conv2dModule::build(
 
     const auto input_contiguous = ensure_f32(ctx, tensor_layout::ensure_contiguous_layout_if_needed(ctx, input));
     const auto weight_contiguous = regular_conv_weight(ctx, weights.weight, "Conv2dModule");
-    auto output = core::wrap_tensor(
-        (config_.impl == Conv2dImpl::Direct ? ggml_conv_2d_direct : ggml_conv_2d)(
-            ctx.ggml,
-            weight_contiguous.tensor,
-            input_contiguous.tensor,
+    ggml_tensor * conv_result = nullptr;
+
+    if (ctx.backend_type == core::BackendType::Hexagon &&
+        config_.impl != Conv2dImpl::Direct &&
+        weight_contiguous.type == GGML_TYPE_F16) {
+
+        auto * w = weight_contiguous.tensor;
+
+        auto * columns = ggml_im2col(
+            ctx.ggml, w, input_contiguous.tensor,
             config_.stride_width,
             config_.stride_height,
             config_.padding_width,
             config_.padding_height,
             config_.dilation_width,
-            config_.dilation_height),
-        output_shape,
-        GGML_TYPE_F32);
+            config_.dilation_height,
+            true, w->type);
+
+        auto * lhs = ggml_reshape_2d(
+            ctx.ggml, columns, columns->ne[0],
+            columns->ne[1] * columns->ne[2] * columns->ne[3]);
+
+        auto * rhs = ggml_reshape_2d(
+            ctx.ggml, w, columns->ne[0], w->ne[3]);
+
+        constexpr int64_t max_rows = 1024;
+
+        std::vector<ggml_tensor *> tiles;
+
+        for (int64_t start = 0; start < rhs->ne[1]; start += max_rows) {
+            const int64_t count =
+                std::min<int64_t>(max_rows, rhs->ne[1] - start);
+
+            auto * tile = ggml_view_2d(
+                ctx.ggml, rhs,
+                rhs->ne[0], count,
+                rhs->nb[1],
+                static_cast<size_t>(start) * rhs->nb[1]);
+
+            tiles.push_back(ggml_mul_mat(ctx.ggml, lhs, tile));
+        }
+
+        // Balanced concatenation preserves channel ordering
+        // without repeatedly copying an ever-growing prefix.
+        while (tiles.size() > 1) {
+            std::vector<ggml_tensor *> next;
+
+            for (size_t i = 0; i < tiles.size(); i += 2) {
+                if (i + 1 < tiles.size()) {
+                    next.push_back(
+                        ggml_concat(ctx.ggml, tiles[i], tiles[i + 1], 1));
+                } else {
+                    next.push_back(tiles[i]);
+                }
+            }
+
+            tiles.swap(next);
+        }
+
+        conv_result = ggml_reshape_4d(
+            ctx.ggml, tiles.front(),
+            columns->ne[1],
+            columns->ne[2],
+            columns->ne[3],
+            w->ne[3]);
+
+        conv_result = ggml_cont(
+            ctx.ggml,
+            ggml_permute(ctx.ggml, conv_result, 0, 1, 3, 2));
+
+    } else {
+        conv_result =
+            (config_.impl == Conv2dImpl::Direct ?
+                ggml_conv_2d_direct : ggml_conv_2d)(
+                ctx.ggml,
+                weight_contiguous.tensor,
+                input_contiguous.tensor,
+                config_.stride_width,
+                config_.stride_height,
+                config_.padding_width,
+                config_.padding_height,
+                config_.dilation_width,
+                config_.dilation_height);
+    }
+
+    auto output = core::wrap_tensor(
+        conv_result, output_shape, GGML_TYPE_F32);
     if (config_.use_bias) {
         if (!weights.bias.has_value()) {
             throw std::runtime_error("bias is required when Conv2dConfig.use_bias is true");
