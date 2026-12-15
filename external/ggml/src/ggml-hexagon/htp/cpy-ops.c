@@ -73,8 +73,21 @@ static void cpy_thread_sametype_sameshape(struct htp_copy_context * ct, struct h
             for (uint32_t i01 = ir0; i01 < ir1; i01++) {
                 uint8_t* dst_ptr  = (uint8_t*) dst->data  + i01*nb1  + i02*nb2  + i03*nb3;
                 uint8_t* src0_ptr = (uint8_t*) src0->data + i01*nb01 + i02*nb02 + i03*nb03;
-                hex_l2fetch(src0_ptr, ne00 * ct->src0_type_size, nb01, 2);
-                hvx_copy_uu(dst_ptr, src0_ptr, ne00, ct->src0_type_size);
+                const size_t row_bytes = ne00 * ct->src0_type_size;
+
+                if (row_bytes < 128 ||
+                    nb00 != ct->src0_type_size ||
+                    nb0 != ct->dst_type_size) {
+                    for (uint32_t i = 0; i < ne00; ++i) {
+                        memcpy(dst_ptr + i * nb0,
+                               src0_ptr + i * nb00,
+                               ct->src0_type_size);
+                    }
+                } else {
+                    hex_l2fetch(src0_ptr, row_bytes, nb01, 2);
+                    hvx_copy_uu(dst_ptr, src0_ptr, ne00,
+                                ct->src0_type_size);
+                }
             }
         }
     }
