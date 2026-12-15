@@ -90,6 +90,7 @@ enum htp_op_code {
 
     HTP_OP_CONCAT,
 
+    HTP_OP_PAD,
     HTP_OP_INVALID
 };
 

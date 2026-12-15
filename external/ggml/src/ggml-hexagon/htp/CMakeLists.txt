@@ -32,6 +32,7 @@ add_library(${HTP_LIB} SHARED
     cpy-ops.c
     repeat-ops.c
     concat-ops.c
+    pad-ops.c
     argsort-ops.c
     ssm-conv.c
     cumsum-ops.c

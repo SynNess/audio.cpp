@@ -2829,6 +2829,45 @@ static void ggml_backend_hexagon_free(ggml_backend_t backend) {
     delete backend;
 }
 
+
+static bool ggml_hexagon_supported_pad(
+        ggml_hexagon_session * sess,
+        const ggml_tensor * op) {
+
+    (void) sess;
+    const auto * src = op->src[0];
+
+    if (!src || src->type != op->type) {
+        return false;
+    }
+
+    if (src->type != GGML_TYPE_F32 &&
+        src->type != GGML_TYPE_F16) {
+        return false;
+    }
+
+    if (op->op_params[8] != 0 ||
+        !ggml_is_contiguous(op)) {
+        return false;
+    }
+
+    for (int i = 0; i < 4; ++i) {
+        const int32_t left = op->op_params[2 * i];
+        const int32_t right = op->op_params[2 * i + 1];
+
+        if (left < 0 || right < 0 ||
+            src->ne[i] <= 0 || op->ne[i] <= 0) {
+            return false;
+        }
+
+        if (op->ne[i] != src->ne[i] + left + right) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 static bool ggml_hexagon_supported_concat(
         const struct ggml_hexagon_session * sess,
         const struct ggml_tensor * op) {
@@ -2903,6 +2942,7 @@ static htp_op_code op_remap_to_htp(const ggml_tensor * t) {
         case GGML_OP_ROPE:            return HTP_OP_ROPE;
         case GGML_OP_REPEAT:          return HTP_OP_REPEAT;
         case GGML_OP_CONCAT:          return HTP_OP_CONCAT;
+        case GGML_OP_PAD:          return HTP_OP_PAD;
         case GGML_OP_CUMSUM:          return HTP_OP_CUMSUM;
         case GGML_OP_FILL:            return HTP_OP_FILL;
         case GGML_OP_DIAG:            return HTP_OP_DIAG;
@@ -3440,6 +3480,10 @@ static bool ggml_backend_hexagon_device_supports_op(ggml_backend_dev_t dev, cons
 
         case GGML_OP_CONCAT:
             supp = ggml_hexagon_supported_concat(sess, op);
+            break;
+
+        case GGML_OP_PAD:
+            supp = ggml_hexagon_supported_pad(sess, op);
             break;
 
         case GGML_OP_ARGSORT:

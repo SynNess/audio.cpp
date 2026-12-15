@@ -579,6 +579,8 @@ static int execute_op(struct htp_ops_context * octx) {
 
         case HTP_OP_CONCAT:
             return op_concat(octx);
+        case HTP_OP_PAD:
+            return op_pad(octx);
 
         case HTP_OP_ARGSORT:
             return op_argsort(octx);
