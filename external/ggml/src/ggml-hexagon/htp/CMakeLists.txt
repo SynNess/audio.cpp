@@ -32,6 +32,7 @@ add_library(${HTP_LIB} SHARED
     cpy-ops.c
     repeat-ops.c
     concat-ops.c
+    upscale-ops.c
     pad-ops.c
     im2col-ops.c
     argsort-ops.c

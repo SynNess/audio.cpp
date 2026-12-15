@@ -581,6 +581,8 @@ static int execute_op(struct htp_ops_context * octx) {
 
         case HTP_OP_CONCAT:
             return op_concat(octx);
+        case HTP_OP_UPSCALE:
+            return op_upscale(octx);
         case HTP_OP_PAD:
             return op_pad(octx);
         case HTP_OP_IM2COL:
