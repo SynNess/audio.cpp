@@ -2,6 +2,7 @@
 #include "engine/framework/core/prepared_graph.h"
 #include <algorithm>
 #include <stdexcept>
+#include <cstdio>
 
 namespace engine::core {
 
@@ -52,8 +53,14 @@ void GraphWorkspace::prepare() {
     for (auto * graph : graphs_) {
         size_t bytes = 0;
         ggml_gallocr_reserve_n_size(allocator_.get(), graph, nullptr, nullptr, &bytes);
+        std::fprintf(stderr,
+            "[WORKSPACE] graph=%p requires %zu bytes (%.2f MiB)\n",
+            static_cast<void *>(graph), bytes, bytes / 1048576.0);
         if (!largest || bytes > maximum) { largest = graph; maximum = bytes; }
     }
+    std::fprintf(stderr,
+        "[WORKSPACE] largest graph requires %zu bytes (%.2f MiB)\n",
+        maximum, maximum / 1048576.0);
     if (!ggml_gallocr_reserve(allocator_.get(), largest)) throw std::runtime_error("cannot reserve graph activation workspace");
     for (auto * graph : graphs_) {
         if (!ggml_gallocr_reserve(allocator_.get(), graph) || !ggml_gallocr_alloc_graph(allocator_.get(), graph))

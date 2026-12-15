@@ -154,9 +154,14 @@ public:
                 weights.weight.type), GGML_TYPE_F32), x.shape, GGML_TYPE_F32);
             return modules::Conv2dModule(config).build(ctx, x, weights);
         }
-        if ((ctx.backend_type == core::BackendType::Cuda || ctx.backend_type == core::BackendType::Hip) && !config.cuda_cudnn) {
+        if ((ctx.backend_type == core::BackendType::Cuda ||
+             ctx.backend_type == core::BackendType::Hip ||
+             ctx.backend_type == core::BackendType::Hexagon) && !config.cuda_cudnn) {
             // Bound im2col storage without changing the decoder's audio windows.
-            constexpr int64_t column_budget = 256 * 1024 * 1024;
+            const int64_t column_budget =
+                ctx.backend_type == core::BackendType::Hexagon
+                    ? 64LL * 1024 * 1024
+                    : 256LL * 1024 * 1024;
             const auto row_bytes = x.shape.dims[3] * config.in_channels *
                 config.kernel_height * config.kernel_width * ggml_type_size(weights.weight.type);
             const auto rows = std::max<int64_t>(1, column_budget / row_bytes);

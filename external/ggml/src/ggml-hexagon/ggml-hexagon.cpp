@@ -229,6 +229,14 @@ struct ggml_hexagon_shared_buffer {
     void alloc(size_t size) {
         if (this->base) return;
 
+        // Reject oversized mappings before allocating RPC memory.
+        if (size > opt_vmem || size > 0xFFFFFFFFULL) {
+            GGML_LOG_ERROR(
+                "ggml-hex: refusing oversized buffer: %zu bytes (vmem budget %zu)\n",
+                size, opt_vmem);
+            throw std::runtime_error("ggml-hex: buffer exceeds mapping budget");
+        }
+
         this->base = (uint8_t *) rpcmem_alloc2(RPCMEM_HEAP_ID_SYSTEM, RPCMEM_DEFAULT_FLAGS, size);
         if (!this->base) {
             GGML_LOG_ERROR("ggml-hex: %s failed to allocate buffer : size %zu\n", sess->c_name(), size);
@@ -267,7 +275,12 @@ struct ggml_hexagon_shared_buffer {
         this->mapped = false;
         this->pinned = pinned;
 
-        alloc(size);
+        try {
+            alloc(size);
+        } catch (...) {
+            free();
+            throw;
+        }
     }
 
     ~ggml_hexagon_shared_buffer() {
