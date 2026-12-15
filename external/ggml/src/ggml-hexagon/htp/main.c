@@ -541,6 +541,8 @@ static int execute_op(struct htp_ops_context * octx) {
         case HTP_OP_UNARY_SOFTPLUS:
         case HTP_OP_UNARY_SIGMOID:
         case HTP_OP_UNARY_NEG:
+        case HTP_OP_SIN:
+        case HTP_OP_COS:
         case HTP_OP_UNARY_EXP:
         case HTP_OP_UNARY_TANH:
         case HTP_OP_L2_NORM:

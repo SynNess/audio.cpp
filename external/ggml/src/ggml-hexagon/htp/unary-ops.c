@@ -245,6 +245,60 @@ static void neg_f32(const float * restrict src,
     }
 }
 
+
+static void sin_f32(
+        const float * restrict src,
+        float * restrict dst,
+        uint8_t * restrict spad,
+        const uint32_t num_rows,
+        const uint32_t row_elems,
+        const size_t row_size,
+        int32_t * op_params) {
+
+    (void) spad;
+    (void) op_params;
+
+    for (uint32_t ir = 0; ir < num_rows; ++ir) {
+
+        const float * in = (const float *)
+            ((const uint8_t *) src + ir * row_size);
+
+        float * out = (float *)
+            ((uint8_t *) dst + ir * row_size);
+
+        for (uint32_t i = 0; i < row_elems; ++i) {
+            out[i] = sinf(in[i]);
+        }
+    }
+}
+
+
+static void cos_f32(
+        const float * restrict src,
+        float * restrict dst,
+        uint8_t * restrict spad,
+        const uint32_t num_rows,
+        const uint32_t row_elems,
+        const size_t row_size,
+        int32_t * op_params) {
+
+    (void) spad;
+    (void) op_params;
+
+    for (uint32_t ir = 0; ir < num_rows; ++ir) {
+
+        const float * in = (const float *)
+            ((const uint8_t *) src + ir * row_size);
+
+        float * out = (float *)
+            ((uint8_t *) dst + ir * row_size);
+
+        for (uint32_t i = 0; i < row_elems; ++i) {
+            out[i] = cosf(in[i]);
+        }
+    }
+}
+
 static void exp_f32(const float * restrict src,
                     float * restrict dst,
                     uint8_t * restrict spad,
@@ -482,6 +536,16 @@ static void unary_job_f32_per_thread(unsigned int nth, unsigned int ith, void * 
                 break;
             case HTP_OP_UNARY_NEG:
                 neg_f32(src0_spad, dst_spad, NULL, block_size, ne0, src0_row_size_aligned, op_params);
+                break;
+            case HTP_OP_SIN:
+                sin_f32(src0_spad, dst_spad, NULL,
+                        block_size, ne0,
+                        src0_row_size_aligned, op_params);
+                break;
+            case HTP_OP_COS:
+                cos_f32(src0_spad, dst_spad, NULL,
+                        block_size, ne0,
+                        src0_row_size_aligned, op_params);
                 break;
             case HTP_OP_UNARY_EXP:
                 exp_f32(src0_spad, dst_spad, NULL, block_size, ne0, src0_row_size_aligned, op_params);
