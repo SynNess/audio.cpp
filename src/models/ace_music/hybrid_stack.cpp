@@ -1,3 +1,5 @@
+#include <cstring>
+#include <cstdlib>
 #include "engine/models/ace_music/hybrid_stack.h"
 
 #include "engine/framework/core/backend_weight_store.h"
@@ -157,10 +159,42 @@ public:
         std::optional<TensorValue> attention_mask;
         if (mask.valid())
             attention_mask = mask;
+        auto k = transpose(key);
+        auto v = transpose(value);
+        auto lowering = modules::GroupedQueryAttentionLowering::FlashGroupedViewKV;
+
+        if (ctx.backend_type == core::BackendType::Hexagon &&
+            kind == StackKind::Diffusion) {
+
+            const char * mode = std::getenv("ACE_DIT_ATTENTION");
+            const bool eager = mode && std::strcmp(mode, "eager") == 0;
+
+            if (eager) {
+                lowering = modules::GroupedQueryAttentionLowering::ManualRepeat;
+            } else {
+                const auto fp16 = [&](TensorValue x) {
+                    x = core::ensure_backend_addressable_layout(ctx, x);
+                    if (x.type != GGML_TYPE_F16) {
+                        x = core::wrap_tensor(
+                            ggml_cast(ctx.ggml, x.tensor, GGML_TYPE_F16),
+                            x.shape, GGML_TYPE_F16);
+                    }
+                    return x;
+                };
+
+                k = fp16(k);
+                v = fp16(v);
+
+                if (attention_mask.has_value()) {
+                    attention_mask = fp16(*attention_mask);
+                }
+            }
+        }
+
         return modules::GroupedQueryAttentionModule({query.shape.dims[3],
-            modules::GroupedQueryAttentionLowering::FlashGroupedViewKV, GGML_PREC_F32,
+            lowering, GGML_PREC_F32,
             causal ? modules::AttentionCausality::Causal : modules::AttentionCausality::NonCausal})
-            .build(ctx, query, transpose(key), transpose(value), attention_mask);
+            .build(ctx, query, k, v, attention_mask);
     }
 
     // As in upstream dit_tower._gdn_with_query, recover just the pre-L2 query
