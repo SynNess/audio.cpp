@@ -206,9 +206,22 @@ public:
                 checkpoint(prefix + "denominator_bias",
                     core::wrap_tensor(denominator, TensorShape::from_dims({1, steps, 1})), id);
                 auto * coefficient = ggml_div(ctx.ggml, numerator, denominator);
+
+                if (steps == 1) {
+                    if (const char * forced = std::getenv("ACE_TEST_COEFF")) {
+                        const float value = std::strtof(forced, nullptr);
+                        coefficient = ggml_fill(ctx.ggml, coefficient, value);
+                        std::cerr << "[ACE-OVERRIDE] loop=" << slot
+                                  << " coefficient=" << value << std::endl;
+                    }
+                }
                 checkpoint(prefix + "coefficient",
                     core::wrap_tensor(coefficient, TensorShape::from_dims({1, steps, 1})), id);
-                retained = ggml_sub(ctx.ggml, retained, ggml_mul(ctx.ggml, write.tensor, coefficient));
+                auto * correction = ggml_mul(ctx.ggml, write.tensor, coefficient);
+                checkpoint(prefix + "correction",
+                    core::wrap_tensor(correction, hidden.shape), id);
+
+                retained = ggml_sub(ctx.ggml, retained, correction);
                 checkpoint(prefix + "orthogonal",
                     core::wrap_tensor(retained, hidden.shape), id);
                 hidden = core::wrap_tensor(ggml_add(ctx.ggml, retained, write.tensor), hidden.shape);

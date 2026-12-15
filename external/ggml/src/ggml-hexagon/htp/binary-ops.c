@@ -772,6 +772,33 @@ static int execute_op_binary(struct htp_ops_context * octx) {
                     float scalar;
                     memcpy(&scalar, b, sizeof(float));
 
+                    const bool trace_div =
+                        octx->op == HTP_OP_DIV &&
+                        src0->ne[0] == 1 &&
+                        src0->ne[1] == 1 &&
+                        src0->ne[2] == 1 &&
+                        src0->ne[3] == 1;
+
+                    const bool trace_mul =
+                        octx->op == HTP_OP_MUL &&
+                        src0->ne[0] == 2048 &&
+                        src0->ne[1] == 1 &&
+                        src0->ne[2] == 1 &&
+                        src0->ne[3] == 1;
+
+                    if (trace_div || trace_mul) {
+                        uint32_t a_bits, b_bits;
+                        memcpy(&a_bits, a, sizeof(a_bits));
+                        memcpy(&b_bits, b, sizeof(b_bits));
+
+                        FARF(ERROR,
+                            "ACE-SCALAR-IN op=%u a=%p b=%p dst=%p a_bits=%08x b_bits=%08x b_align=%u",
+                            (unsigned)octx->op,
+                            (void *)a, (void *)b, (void *)d,
+                            a_bits, b_bits,
+                            (unsigned)((uintptr_t)b & 127));
+                    }
+
                     for (uint32_t i0 = 0; i0 < src0->ne[0]; ++i0) {
                         float x, y;
                         memcpy(&x, a + i0 * sizeof(float), sizeof(float));
@@ -785,6 +812,17 @@ static int execute_op_binary(struct htp_ops_context * octx) {
                         }
 
                         memcpy(d + i0 * sizeof(float), &y, sizeof(float));
+
+                        if (i0 == 0 && (trace_div || trace_mul)) {
+                            uint32_t y_bits, stored_bits;
+                            memcpy(&y_bits, &y, sizeof(y_bits));
+                            memcpy(&stored_bits, d, sizeof(stored_bits));
+
+                            FARF(ERROR,
+                                "ACE-SCALAR-OUT op=%u dst=%p result=%08x stored=%08x",
+                                (unsigned)octx->op,
+                                (void *)d, y_bits, stored_bits);
+                        }
                     }
                 }
             }
